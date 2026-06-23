@@ -9,13 +9,13 @@ from sqlalchemy.orm import joinedload
 from fastapi.security import OAuth2PasswordRequestForm
 from auth import create_access_token, verify_password, hash_password, get_current_user, require_any_role
 from pagination import pagination_params
-from Exceptions import ForbiddenException
+from exceptions import ForbiddenException,NotFoundException
 models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
 
 
-@app.post("/register", response_model=UserOut)
+@app.post("/register", response_model=UserOut, status_code=201)
 def register_user(user: UserRegister, db: Session = Depends(get_db)):
     uname = user.name.strip()
     umail = user.email.strip()
@@ -37,10 +37,8 @@ def register_user(user: UserRegister, db: Session = Depends(get_db)):
 @app.post("/login", response_model=Token)
 def login(db: Session = Depends(get_db), form_data: OAuth2PasswordRequestForm = Depends()):
     user = db.query(User).filter(User.email == form_data.username).first()
-    if not user:
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-    if not verify_password(form_data.password, user.hashed_password):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+    if not user or not verify_password(form_data.password, user.hashed_password):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
     data = {"sub": str(user.id)}
     token = create_access_token(data)
     return {"access_token": token, "token_type": "bearer"}
@@ -56,7 +54,7 @@ def supervisory_dashboard(current_user: User = Depends(require_any_role("teacher
     return current_user
 
 
-@app.post("/courses", response_model=CourseOut)
+@app.post("/courses", response_model=CourseOut, status_code=201)
 def create_course(course: CourseCreate, db: Session = Depends(get_db), current_user: User = Depends(require_any_role("teacher"))):
     ncourse = course.title.strip()
     if not ncourse:
@@ -70,11 +68,12 @@ def create_course(course: CourseCreate, db: Session = Depends(get_db), current_u
 
 @app.get("/users/{user_id}", response_model=UserOut)
 def get_user_details_byid(user_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    if current_user.id != user_id and current_user.role.lower() != "teacher":
-        raise ForbiddenException("do not have Permission")
+    allowed_roles = {"teacher", "admin"}
+    if current_user.id != user_id and current_user.role.lower() not in allowed_roles:
+        raise ForbiddenException("You do not have permission to view this user.")
     fetchuser = db.query(User).options(joinedload(User.courses)).filter(User.id == user_id).first()
     if not fetchuser:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise NotFoundException()
     return fetchuser
 
 
@@ -92,11 +91,12 @@ def get_courses(db: Session = Depends(get_db),current_user: User = Depends(get_c
 
 @app.delete("/users/{user_id}")
 def delete_user_byid(user_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    if current_user.id != user_id:
-        raise ForbiddenException("do not have Permission  ")
+    allowed_roles = {"admin"}
+    if current_user.id != user_id and current_user.role.lower() not in allowed_roles:
+        raise ForbiddenException("You do not have permission to delete this user.")
     fetchuser = db.query(User).filter(User.id == user_id).first()
     if not fetchuser:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise NotFoundException()
     db.delete(fetchuser)
     db.commit()
     return {"message": "User deleted successfully"}

@@ -1,13 +1,13 @@
 import os
 from jose import JWTError, jwt
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from models import User
 from database import get_db
 from passlib.context import CryptContext
-from Exceptions import ForbiddenException
+from exceptions import ForbiddenException
 
 ENV = os.getenv("ENV", "development")
 
@@ -24,7 +24,7 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
 def create_access_token(data: dict):
     to_encode = data.copy()
-    expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
@@ -58,7 +58,7 @@ def require_any_role(*roles):
     def role_checker(current_user: User = Depends(get_current_user)):
         allowed_roles = {r.lower() for r in roles}
         if current_user.role.lower() not in allowed_roles:
-            raise ForbiddenException("do not have Permission  ")
+            raise ForbiddenException("You do not have permission to perform this action.")
 
         return current_user
 
